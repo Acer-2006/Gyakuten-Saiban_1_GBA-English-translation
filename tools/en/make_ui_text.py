@@ -9,8 +9,7 @@ DS English data where the DS has the very same graphic.
   Cross-exam buttons       Press / Present
   Save prompt              Yes / No                      DS English answer buttons
   Continue options         Resume from save / Restart chapter
-  Episode select           the four DS English episode titles, drawn again at the
-                           plates' size in the DS lettering's typeface
+  Episode select           the four DS English episode titles (DS plates, scaled down)
   Testimony label          DS English graphic (same GBA format in data.bin)
   Move / Talk menu plates  location and topic labels (tools/en/topics.py)
 
@@ -232,56 +231,55 @@ def menu_plates():
 # The DS English episode select plates (data.bin: 256x64 images, plate
 # 176x58 at (8, 3)): their titles on the GBA episode plates (128x32, the
 # first one is the locked "? ? ?"), in the plate palette as above. The DS
-# titles are up to 166 px wide and the GBA plate's inside is 124, so they
-# come out at about three quarters of the DS size: capitals 10 rows tall
-# instead of 14, the widest title just fitting with a free column each side.
-# Scaling the DS lettering itself down to that size blurs it (its 2-pixel
-# strokes land between pixels and the gaps between letters fill in: the "rn"
-# of "Turnabout" reads as "m"), so the titles are drawn again at the smaller
-# size, in the DS lettering's typeface (Helvetica; Liberation Sans is its
-# free metric twin, the same shapes) with the font's hinting, which puts
-# every stroke on whole pixels, and each letter at a whole-pixel step; "rn"
-# gets one more column so the r's arm stays clear of the n. The capitals sit
-# centred on the plate, as on the DS. (The DS plates' constants stay for the
-# Rise from the Ashes plates, tools/en/rfta/plates.py.)
+# titles are up to 166 px wide and the GBA plate's inside is 124, so all
+# four are scaled down evenly by the same factor (the widest just fits, one
+# free column each side), averaging what each new pixel covers; the capital
+# letters sit centred on the plate, as on the DS.
+# One exception: to fit "Turnabout Goodbyes" on its plate the DS draws that
+# "Turnabout" 2 px narrower than on the Sisters and Samurai plates, the 2
+# columns between its "r" and "n"; scaled down, those two letters then run
+# together and read as "m" ("Tumabout"). So "Turnabout Goodbyes" gets the
+# Sisters plate's "Turnabout" (the same as Samurai's), and the space after it
+# gives back the 2 columns (5 -> 3): the title stays 166 px wide, "Goodbyes"
+# lands where it was, and "Turnabout" comes out exactly as on the other plates.
 DS_EPISODE_PLATES = (0x2534d90, 0x2538eb8, 0x253cfe0, 0x2541108)
 DS_EPISODE_INSIDE = (6, 57, 11, 181)   # inside the DS plate's border
 DS_EPISODE_CAP = 14                    # rows of a capital letter on the DS
-EPISODE_TITLES = ('The First Turnabout', 'Turnabout Sisters', 'Turnabout Samurai', 'Turnabout Goodbyes')
-TITLE_FONT = os.environ.get('EN_TITLE_FONT', '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf')
-TITLE_PX = 13                          # font size: capitals 10 rows tall
-TITLE_KERN = {('r', 'n'): 1}           # extra columns between these letters
 
-def title_lettering(s):
-    """s in the title typeface at TITLE_PX, as darkness 0 (white) .. 1, cropped
-    to its ink -> (array, row of the capitals' top in it, capital height)"""
-    from PIL import ImageDraw, ImageFont
-    font = ImageFont.truetype(TITLE_FONT, TITLE_PX)
-    im = Image.new('L', (8 * TITLE_PX * len(s) // 10 + 32, 3 * TITLE_PX), 0)
-    d = ImageDraw.Draw(im)
-    x, pad = 8, 8
-    for i, ch in enumerate(s):
-        if i:
-            x += TITLE_KERN.get((s[i - 1], ch), 0)
-        d.text((x, pad), ch, font=font, fill=255)
-        x += int(round(font.getlength(ch)))
-    t = np.array(im) / 255.0
-    ys, xs = np.nonzero(t > 0.02)
-    t = t[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    cap = font.getbbox('T')
-    return t, cap[1] + pad - ys.min(), cap[3] - cap[1]
+def first_word_end(t):
+    """(column after the first word, column where the next starts): the first
+    run of 3 or more blank columns"""
+    ink = (t > 0.05).any(axis=0)
+    x = 0
+    while True:
+        while ink[x]:
+            x += 1
+        e = x
+        while not ink[x]:
+            x += 1
+        if x - e >= 3:
+            return e, x
 
 def episode_titles():
     path, a, pal = load('graphics/episode_select_options.png')
+    titles = [ds_lettering(off, DS_EPISODE_INSIDE)[0] for off in DS_EPISODE_PLATES]
+    sis, bye = titles[1], titles[3]
+    (se, _), (be, bn) = first_word_end(sis), first_word_end(bye)
+    assert bn - se >= 3 and sis.shape[0] <= bye.shape[0]
+    t = np.zeros_like(bye)
+    t[:sis.shape[0], :se] = sis[:, :se]
+    t[:, bn:] = bye[:, bn:]
+    titles[3] = t
     room = PLATE_INSIDE[1] - PLATE_INSIDE[0] + 1 - 2
-    for k, s in enumerate(EPISODE_TITLES):
+    f = room / max(t.shape[1] for t in titles)
+    cap = int(round(DS_EPISODE_CAP * f))
+    for k, t in enumerate(titles):
         y = 32 * (k + 1)
         a[y + PLATE_ROWS[0]:y + PLATE_ROWS[1] + 1, PLATE_INSIDE[0]:PLATE_INSIDE[1] + 1] = 12
-        t, captop, cap = title_lettering(s)
+        t = area_resample(area_resample(t, int(round(t.shape[1] * f))), int(round(t.shape[0] * f)), axis=0)
         lab = plate_ink(t)
         h, w = lab.shape
-        assert w <= room, 'title too wide: %r' % s
-        top = y + PLATE_ROWS[0] + (PLATE_ROWS[1] - PLATE_ROWS[0] + 1 - cap) // 2 - captop
+        top = y + PLATE_ROWS[0] + (PLATE_ROWS[1] - PLATE_ROWS[0] + 1 - cap) // 2
         x0 = PLATE_INSIDE[0] + (PLATE_INSIDE[1] - PLATE_INSIDE[0] + 1 - w) // 2
         region = a[top:top + h, x0:x0 + w]
         region[lab >= 0] = lab[lab >= 0]
