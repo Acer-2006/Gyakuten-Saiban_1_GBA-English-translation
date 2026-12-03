@@ -14,6 +14,7 @@
 #include "constants/process.h"
 #include "constants/oam_allocations.h"
 #include "en_rfta.h"
+#include "vwf.h"
 
 struct MapMarkerSprite
 {
@@ -1125,6 +1126,14 @@ void MakeMapMarkerSprites()
         if (mapMarker->id)
             ; // needed for matching wtf
     }
+    // English patch: the third answer label of a choice (Command5E) lives where
+    // the map markers' graphics do (OBJ_VRAM0 + 0x1800), and the markers are
+    // cleared when the answers come up (Command02's fullscreen). Markers drawn
+    // again while a choice is waiting to come up (leaving an item's detail
+    // view in the Court Record during the question, loading a save) went over
+    // that label: Turnabout Sisters' "Both are right" showed the floor plan's
+    // two markers in place of "Both". The label goes back on top of them.
+    VwfReloadChoiceLabels();
 }
 
 u32 GetMapMarkerIndexFromId(u32 id) // GetExplCharWorkIndexById
