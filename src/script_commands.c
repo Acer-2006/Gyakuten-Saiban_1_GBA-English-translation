@@ -624,17 +624,26 @@ bool32 Command16(struct ScriptContext * scriptCtx)
 {
     struct Main *main = &gMain;
     scriptCtx->scriptPtr++;
+#if !RFTA
+    // English patch: at the end of Turnabout Goodbyes' credits the Japanese game
+    // doesn't save: it fades the music out over the CAPCOM logo and fades to the
+    // title. The script goes on with that ending after this command (the DS's
+    // save, port_script.py fix_credits_end); the Rise from the Ashes build saves
+    // here as the DS does (its game goes on to the fifth episode).
+    if (main->scenarioIdx >= LAST_CHAPTER)
+        return 0;
+#endif
     main->advanceScriptContext = FALSE;
     main->showTextboxCharacters = FALSE;
     SET_PROCESS(COURT_PROCESS, COURT_EXIT, 0, 0);
     gInvestigation.selectedAction = 0;
     gInvestigation.lastAction = 0;
-    // English patch: the DS ends its credits with this command as well (its
-    // game goes on to Rise from the Ashes), the Japanese game without it (it
-    // fades to the title). This game has no chapter after Turnabout Goodbyes'
-    // last: the save the DS offers after the credits is of that chapter
-    // cleared, Continue then offers it from its start, and the prompt leads
-    // to the title (SaveGame5), not to a chapter 17.
+    // English patch: the DS ends its credits with this command as well. After
+    // the last chapter (the Rise from the Ashes build: the fifth episode's)
+    // there is no chapter to go on to: the save the DS offers after the
+    // credits is of that chapter cleared, Continue then offers it from its
+    // start, and the prompt leads to the title (SaveGame5), not to a chapter
+    // past the last.
 #if RFTA
     // English patch: the fifth episode's third investigation ends in its
     // first file (en_rfta.c)

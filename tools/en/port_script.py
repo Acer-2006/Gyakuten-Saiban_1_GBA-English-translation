@@ -2093,6 +2093,37 @@ def fix_choice_order(out, dtoks, pairs):
     return out, n
 
 
+# The end of Turnabout Goodbyes' credits. The DS saves there (16: its game
+# goes on to Rise from the Ashes) and goes to its title; the Japanese game
+# fades the music out over the CAPCOM logo (22 7 FA), holds it, fades to black
+# and goes to the title (49) without a save. The Japanese ending is put after
+# the DS's 16: the main build passes over the 16 there (Command16, last
+# chapter) and plays the Japanese ending; the Rise from the Ashes build saves
+# at the 16 as the DS (its game goes on) and never gets to what follows.
+def fix_credits_end(out, gt):
+    out = list(out)
+    f = list(range(len(out) + 1))
+    gi = parse(gt, GBA_ARGS)[0]
+    g49 = [k for k, x in enumerate(gi) if x[1] == 'cmd' and x[2] == 0x49]
+    if len(g49) != 1:
+        return out, f, None
+    g22 = [k for k, x in enumerate(gi[:g49[0]]) if x[1] == 'cmd' and x[2] == 0x22]
+    if not g22 or any(x[1] == 'text' for x in gi[g22[-1]:g49[0]]):
+        return out, f, None
+    tail = gt[gi[g22[-1]][0]:gi[g49[0]][0]]
+    items = parse(out, GBA_ARGS)[0]
+    o49 = [x[0] for x in items if x[1] == 'cmd' and x[2] == 0x49]
+    o16 = [x[0] for x in items if x[1] == 'cmd' and x[2] == 0x16]
+    if len(o49) != 1 or len(o16) != 1 or o16[0] > o49[0] \
+            or any(x[1] == 'text' for x in items if o16[0] < x[0] < o49[0]):
+        return out, f, None
+    a, b = o16[0] + 1, o49[0]
+    out = out[:a] + list(tail) + out[b:]
+    d = len(tail) - (b - a)
+    f = [q if q <= a else (a if q < b else q + d) for q in f]
+    return out, f, 'the Japanese ending after the DS save (%d tokens)' % len(tail)
+
+
 def fix_box_flash(out):
     """A text box shown (1C 0) and hidden again (1C 1) before any line, with
     a background change between them: the box came up for the one frame the
@@ -2287,6 +2318,12 @@ def port(gfile, dfile, outfile, report=None, scenario_idx=None, pairs=None):
             patches = [(f[idx], tgt, dtg) for idx, tgt, dtg in patches]
             if note:
                 st = dict(st, thoughts=note)
+            out, f, note = fix_credits_end(out, gt)
+            m = {g: f[o] for g, o in m.items()}
+            dm = {p: f[o] for p, o in dm.items()}
+            patches = [(f[idx], tgt, dtg) for idx, tgt, dtg in patches]
+            if note:
+                st = dict(st, credits_end=note)
             out, note = fix_scene_poses(out, seen_poses(os.path.dirname(gfile)), glass_front(gt, dt), gt, m)
             if note:
                 st = dict(st, poses=note)
